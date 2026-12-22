@@ -82,6 +82,8 @@ struct App {
     engine: Option<Engine>,
     thinking: bool,
     failed: bool,
+    theme: usize,
+    review: Option<usize>,
     art: ui::Art,
 }
 
@@ -98,6 +100,8 @@ impl App {
             engine: None,
             thinking: false,
             failed: false,
+            theme: 0,
+            review: None,
             art: ui::Art::new(ctx),
         }
     }
@@ -107,6 +111,7 @@ impl App {
         if self.thinking || self.failed {
             self.engine = None;
         }
+        self.review = None;
         self.thinking = false;
         self.failed = false;
         self.selected = None;

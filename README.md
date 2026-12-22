@@ -6,7 +6,9 @@ Schess runs locally in your browser. The board, controls, and move history use R
 
 ## Play
 
-Select a piece and a destination, or drag the piece. Choose White or Black and press **New game** to start over. Search depth ranges from 1 to 5 plies and applies to the next search. Higher depths can take longer, especially on phones. **Undo** returns to your last decision, including during a search. **Flip** rotates the board without changing your side.
+Select a piece and a destination, or drag the piece. Choose White or Black and press **New game** to start over. Search depth defaults to 3 plies, ranges from 1 to 5 plies, and applies to the next search. The engine can extend leaf positions with up to 4 additional plies of capture-only quiescence search. Higher depths can take longer, especially on phones. **Undo** returns to your last decision, including during a search. **Flip** rotates the board without changing your side.
+
+Use the board swatches to switch between walnut, green, and blue. Select a move or use the left and right arrow keys to review the game. Jump to the last move to resume play.
 
 Games last until the page reloads or you start over. The app automatically draws on stalemate, threefold repetition, the 50-move rule, and common insufficient material positions.
 
@@ -35,4 +37,4 @@ Pushes to `main` run tests, build the static files, and deploy to GitHub Pages t
 
 ## Artwork
 
-The piece and icon drawings are compiled by `build.rs`. Lato is bundled under the [SIL Open Font License](assets/OFL.txt).
+The [Meridian Shaded chess pieces](https://github.com/kmar/chess_svg_piece_sets/tree/af40ea51e87eddee1ae7ee35ae312893a1271233/meridian_shaded) by Martin Sedlák are [public domain](assets/meridian_shaded/LICENSE). The original SVGs are rasterized at build time by `build.rs`. Lato is bundled under the [SIL Open Font License](assets/OFL.txt).

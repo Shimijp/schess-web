@@ -30,7 +30,25 @@ impl Game {
         true
     }
 
+    const RESIGNATION: &str = "Schess wins by resignation";
+
+    pub fn resign(&mut self) {
+        self.result.get_or_insert(Self::RESIGNATION);
+    }
+
+    pub fn can_undo(&self, human: Color) -> bool {
+        self.result != Some(Self::RESIGNATION)
+            && self
+                .history
+                .iter()
+                .any(|ply| ply.before.side_to_move() == human)
+    }
+
     pub fn undo(&mut self, human: Color) {
+        if !self.can_undo(human) {
+            return;
+        }
+
         if let Some(index) = self
             .history
             .iter()
@@ -181,9 +199,23 @@ mod tests {
         assert!(g.result.is_some());
     }
     #[test]
+    fn resignation_preserves_the_position_and_ends_play() {
+        let mut g = play("e2e4");
+        let board = g.board;
+        g.resign();
+        assert!(!g.play("e7e5".parse().unwrap()));
+        assert!(!g.can_undo(Color::White));
+        g.undo(Color::White);
+        assert_eq!(g.board, board);
+        assert_eq!(g.history.len(), 1);
+        assert_eq!(g.result, Some("Schess wins by resignation"));
+    }
+
+    #[test]
     fn endings() {
         let mut g = play("f2f3 e7e5 g2g4 d8h4");
         assert_eq!(g.history[3].notation, "Qh4#");
+        g.resign();
         assert_eq!(g.result, Some("Black wins by checkmate"));
         g.undo(Color::Black);
         assert_eq!(g.history.len(), 3);

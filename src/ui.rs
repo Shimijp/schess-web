@@ -86,7 +86,8 @@ impl Art {
         );
         load!(128, "logo");
         load!(
-            64, "plus", "chip", "flip", "undo", "list", "link", "first", "back", "forward", "last"
+            64, "plus", "chip", "flag", "flip", "undo", "list", "link", "first", "back", "forward",
+            "last"
         );
         Self(art)
     }
@@ -134,6 +135,7 @@ impl Art {
         ui.painter().rect_filled(r, 5, bg);
         let offset = match icon {
             "plus" if primary => 42.,
+            "flag" => 27.,
             "undo" => 24.,
             "flip" => 19.,
             _ => 0.,
@@ -156,7 +158,7 @@ impl Art {
 
 impl App {
     pub(super) fn draw(&mut self, ctx: &Context) {
-        if self.promotion.is_none() {
+        if self.promotion.is_none() && !self.confirm_resign {
             let position = self.position();
             if ctx.input(|i| i.key_pressed(Key::ArrowLeft)) {
                 self.seek(position.saturating_sub(1));
@@ -273,6 +275,66 @@ impl App {
                         self.settings(ui, sidebar);
                     });
             });
+        if self.confirm_resign {
+            self.resign_dialog(ctx);
+        }
+    }
+
+    fn resign_dialog(&mut self, ctx: &Context) {
+        let dialog = Modal::new(Id::new("resign"))
+            .frame(Frame::NONE.fill(PANEL).corner_radius(9).inner_margin(18))
+            .show(ctx, |ui| {
+                let (area, _) = ui.allocate_exact_size(vec2(258., 112.), Sense::hover());
+                let center = area.center_top();
+                label(
+                    ui.painter(),
+                    center + vec2(0., 12.),
+                    MID,
+                    "Resign game?",
+                    21.,
+                    TEXT,
+                    true,
+                );
+                label(
+                    ui.painter(),
+                    center + vec2(0., 43.),
+                    MID,
+                    "Schess will win this game.",
+                    15.,
+                    DIM,
+                    false,
+                );
+                let mut confirm = false;
+                for (i, text) in ["Cancel", "Resign"].into_iter().enumerate() {
+                    let r = rect(
+                        area.left() + i as f32 * 134.,
+                        area.bottom() - 40.,
+                        124.,
+                        40.,
+                    );
+                    let res = hit(ui, r, text);
+                    let fill = match (i, res.hovered()) {
+                        (0, true) => EDGE,
+                        (0, false) => BTN,
+                        (_, true) => rgb(202, 85, 68),
+                        _ => rgb(177, 65, 51),
+                    };
+                    ui.painter().rect_filled(r, 5, fill);
+                    label(ui.painter(), r.center(), MID, text, 15., TEXT, true);
+                    if res.clicked() {
+                        confirm = i == 1;
+                        ui.close();
+                    }
+                }
+                confirm
+            });
+        if dialog.inner {
+            self.cancel();
+            self.game.resign();
+        } else if dialog.should_close() {
+            self.confirm_resign = false;
+            ctx.request_repaint();
+        }
     }
 
     fn position(&self) -> usize {
@@ -685,10 +747,23 @@ impl App {
             DIM,
             true,
         );
-        if self
-            .art
-            .button(ui, rect(x, y + 205., w, 42.), "plus", "New game", true)
-        {
+        let resign_width = (w * 0.38).max(100.);
+        if self.art.button(
+            ui,
+            rect(x + w - resign_width, y + 205., resign_width, 42.),
+            "flag",
+            "Resign",
+            self.game.result.is_none() && self.review.is_none(),
+        ) {
+            self.confirm_resign = true;
+        }
+        if self.art.button(
+            ui,
+            rect(x, y + 205., w - resign_width - 8., 42.),
+            "plus",
+            "New game",
+            true,
+        ) {
             self.cancel();
             self.game = Game::default();
             self.human = self.next_color;
@@ -749,7 +824,9 @@ impl App {
                 &p,
                 moves.center(),
                 MID,
-                if self.thinking {
+                if let Some(result) = self.game.result {
+                    result
+                } else if self.reply_after.is_some() {
                     "Waiting for Schess..."
                 } else {
                     "Make a move to begin"
@@ -817,12 +894,7 @@ impl App {
         }
         let bottom = area.bottom() - 53.;
         p.hline(area.x_range(), bottom - 14., Stroke::new(1_f32, EDGE));
-        let can_undo = self.review.is_none()
-            && self
-                .game
-                .history
-                .iter()
-                .any(|ply| ply.before.side_to_move() == self.human);
+        let can_undo = self.review.is_none() && self.game.can_undo(self.human);
         if self.art.button(
             ui,
             rect(x, bottom, w / 2. - 5., 38.),

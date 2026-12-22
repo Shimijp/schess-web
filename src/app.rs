@@ -71,6 +71,8 @@ impl Drop for Engine {
     }
 }
 
+const MIN_REPLY_SECONDS: f64 = 0.5;
+
 struct App {
     game: Game,
     human: Color,
@@ -80,7 +82,8 @@ struct App {
     selected: Option<Square>,
     promotion: Option<(Square, Square)>,
     engine: Option<Engine>,
-    thinking: bool,
+    confirm_resign: bool,
+    reply_after: Option<f64>,
     failed: bool,
     theme: usize,
     review: Option<usize>,
@@ -98,7 +101,8 @@ impl App {
             selected: None,
             promotion: None,
             engine: None,
-            thinking: false,
+            confirm_resign: false,
+            reply_after: None,
             failed: false,
             theme: 0,
             review: None,
@@ -108,11 +112,12 @@ impl App {
 
     fn cancel(&mut self) {
         // Dropping a busy worker also discards its reply channel.
-        if self.thinking || self.failed {
+        if self.reply_after.is_some() || self.failed {
             self.engine = None;
         }
+        self.confirm_resign = false;
         self.review = None;
-        self.thinking = false;
+        self.reply_after = None;
         self.failed = false;
         self.selected = None;
         self.promotion = None;
@@ -123,12 +128,19 @@ impl App {
         {
             return;
         }
-        if self.thinking {
+        let now = ctx.input(|i| i.time);
+        if let Some(deadline) = self.reply_after {
+            // Run search and the presentation delay concurrently. Leave early
+            // replies in the worker inbox so cancel() can discard them.
+            if now < deadline {
+                ctx.request_repaint_after(std::time::Duration::from_secs_f64(deadline - now));
+                return;
+            }
             let reply = self.engine.as_ref().unwrap().reply.take();
             if matches!(reply, Reply::Pending) {
                 return;
             }
-            self.thinking = false;
+            self.reply_after = None;
             self.failed = !matches!(reply,Reply::Move(mv) if self.game.play(mv));
             return;
         }
@@ -140,11 +152,12 @@ impl App {
             request.push(' ');
             request.push_str(&ply.mv.to_string());
         }
-        self.thinking = self
+        let sent = self
             .engine
             .as_ref()
             .is_some_and(|engine| engine.worker.post_message(&request.into()).is_ok());
-        self.failed = !self.thinking;
+        self.failed = !sent;
+        self.reply_after = sent.then_some(now + MIN_REPLY_SECONDS);
     }
 
     fn choose(&mut self, sq: Square) {
@@ -172,13 +185,19 @@ impl App {
 
 impl eframe::App for App {
     fn update(&mut self, ctx: &Context, _frame: &mut eframe::Frame) {
-        self.tick(ctx);
+        // Keep the current position until the player confirms or cancels.
+        if !self.confirm_resign {
+            self.tick(ctx);
+        }
         self.draw(ctx);
         if self.game.board.side_to_move() != self.human
             && !self.failed
+            && !self.confirm_resign
+            && self.reply_after.is_none()
             && self.game.result.is_none()
         {
-            ctx.request_repaint_after(std::time::Duration::from_millis(150));
+            // A player move or new game just gave Schess the turn.
+            ctx.request_repaint();
         }
     }
 }

@@ -656,7 +656,7 @@ impl App {
             true,
         );
         p.hline(area.x_range(), y + 56., Stroke::new(1_f32, EDGE));
-        let options = (w - 90.).min(190.);
+        let options = (w - 72.).min(224.);
         let left = x + w - options;
         label(&p, pos2(x, y + 93.), LEFT, "Play as", 15., TEXT, true);
         for (index, side) in [Color::White, Color::Black].into_iter().enumerate() {
@@ -695,14 +695,9 @@ impl App {
             );
         }
         label(&p, pos2(x, y + 143.), LEFT, "Depth", 15., TEXT, true);
-        for depth in 1..=5 {
-            let width = (options - 16.) / 5.;
-            let button = rect(
-                left + (depth - 1) as f32 * (width + 4.),
-                y + 126.,
-                width,
-                34.,
-            );
+        let step = (options + 4.) / crate::MAX_DEPTH as f32;
+        for depth in 1..=crate::MAX_DEPTH {
+            let button = rect(left + (depth - 1) as f32 * step, y + 126., step - 4., 34.);
             let res = hit(ui, button, &format!("depth{depth}"));
             if res.clicked() {
                 self.depth = depth;

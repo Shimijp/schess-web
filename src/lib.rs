@@ -8,11 +8,13 @@ use std::collections::HashMap;
 #[cfg(target_arch = "wasm32")]
 mod app;
 
+const MAX_DEPTH: usize = 6;
+
 // Called in the worker. Replaying UCI moves retains castling and en passant rights.
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen::prelude::wasm_bindgen)]
 pub fn search(request: &str) -> Option<String> {
     let mut words = request.split_whitespace();
-    let depth = words.next()?.parse::<usize>().ok()?.clamp(1, 5);
+    let depth = words.next()?.parse::<usize>().ok()?.clamp(1, MAX_DEPTH);
     let mut board = Board::default();
     for word in words {
         let mv = word.parse().ok()?;

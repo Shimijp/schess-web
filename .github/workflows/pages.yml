@@ -1,0 +1,50 @@
+name: GitHub Pages
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - name: Prepare Rust and wasm-bindgen
+        run: |
+          rustup target add wasm32-unknown-unknown
+          archive=wasm-bindgen-0.2.129-x86_64-unknown-linux-musl.tar.gz
+          curl -fsSL --retry 3 "https://github.com/wasm-bindgen/wasm-bindgen/releases/download/0.2.129/$archive" -o "$RUNNER_TEMP/$archive"
+          echo "82d12bb940e2d4e72e0d5605387fc1b8ca179044e012b620f0ce4e7440e8320e  $RUNNER_TEMP/$archive" | sha256sum -c
+          tar -xzf "$RUNNER_TEMP/$archive" -C "$RUNNER_TEMP" --strip-components=1 "${archive%.tar.gz}/wasm-bindgen"
+          echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
+      - name: Test and build
+        run: |
+          cargo test --locked
+          cargo build --locked --release --target wasm32-unknown-unknown
+          wasm-bindgen --target web --no-typescript --out-dir dist target/wasm32-unknown-unknown/release/schess_web.wasm
+          cp web/* dist/
+          cp assets/OFL.txt dist/
+      - uses: actions/upload-pages-artifact@v4
+        with:
+          path: dist
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/deploy-pages@v4
+        id: deployment

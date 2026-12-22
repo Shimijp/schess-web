@@ -1,0 +1,27 @@
+[package]
+name = "schess-web"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+chess = "3.2.0"
+schess = { git = "https://github.com/Shimijp/shimon-chess.git", rev = "185329cc5e8dcf1a70b6e772406deaf4a5c027dd" }
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+eframe = { version = "0.33.3", default-features = false, features = ["glow", "default_fonts"] }
+wasm-bindgen = "=0.2.129"
+wasm-bindgen-futures = "0.4"
+web-sys = { version = "0.3", features = ["HtmlCanvasElement", "Worker", "MessageEvent", "ErrorEvent", "Window", "Document", "Location"] }
+
+[build-dependencies]
+resvg = { version = "0.45", default-features = false }
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+strip = true

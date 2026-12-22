@@ -19,7 +19,7 @@ pub async fn start(
         .start(
             canvas,
             eframe::WebOptions::default(),
-            Box::new(move |cc| Ok(Box::new(App::new(&cc.egui_ctx, worker_url)))),
+            Box::new(move |cc| Ok(Box::new(App::new(cc, worker_url)))),
         )
         .await
 }
@@ -97,12 +97,22 @@ struct App {
 }
 
 impl App {
-    fn new(ctx: &Context, worker_url: String) -> Self {
+    fn new(cc: &eframe::CreationContext<'_>, worker_url: String) -> Self {
+        let depth = cc
+            .integration_info
+            .web_info
+            .location
+            .query_map
+            .get("depth")
+            .and_then(|values| values.first())
+            .and_then(|value| value.parse::<usize>().ok())
+            .filter(|depth| (1..=crate::MAX_DEPTH).contains(depth))
+            .unwrap_or(3);
         Self {
             game: Game::default(),
             human: Color::White,
             next_color: Color::White,
-            depth: 3,
+            depth,
             flipped: false,
             selected: None,
             promotion: None,
@@ -113,7 +123,7 @@ impl App {
             failed: false,
             theme: 0,
             review: None,
-            art: ui::Art::new(ctx),
+            art: ui::Art::new(&cc.egui_ctx),
         }
     }
 

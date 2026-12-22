@@ -8,7 +8,7 @@ use std::collections::HashMap;
 #[cfg(target_arch = "wasm32")]
 mod app;
 
-const MAX_DEPTH: usize = 6;
+const MAX_DEPTH: usize = 7;
 
 // Called in the worker. Replaying UCI moves retains castling and en passant rights.
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen::prelude::wasm_bindgen)]

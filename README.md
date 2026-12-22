@@ -6,7 +6,7 @@ Schess runs locally in your browser. The board, controls, and move history use R
 
 ## Play
 
-Select a piece and a destination, or drag the piece. Choose White or Black and press **New game** to start over. Search depth defaults to 3 plies, ranges from 1 to 6 plies, and applies to the next search. The engine can extend leaf positions with up to 4 additional plies of capture-only quiescence search. Schess starts searching immediately and shows its reply after at least half a second. Higher depths can take longer, especially on phones. **Undo** returns to your last decision, including during a search. **Resign** asks for confirmation and ends the game, keeping the move history available for review. **Flip** rotates the board without changing your side.
+Select a piece and a destination, or drag the piece. Choose White or Black and press **New game** to start over. Search depth defaults to 3 plies, ranges from 1 to 7 plies, and applies to the next search. [Play at depth 7](https://shimijp.github.io/schess-web/?depth=7) to try the maximum setting. The engine can extend leaf positions with up to 4 additional plies of capture-only quiescence search. Schess starts searching immediately and shows its reply after at least half a second. Higher depths can take longer, especially on phones. **Undo** returns to your last decision, including during a search. **Resign** asks for confirmation and ends the game, keeping the move history available for review. **Flip** rotates the board without changing your side.
 
 Use the board swatches to switch between walnut, green, and blue. Select a move or use the left and right arrow keys to review the game. Jump to the last move to resume play.
 

@@ -9,12 +9,17 @@ use web_sys::{ErrorEvent, MessageEvent, Worker};
 mod ui;
 
 #[wasm_bindgen]
-pub async fn start(canvas: web_sys::HtmlCanvasElement) -> Result<(), JsValue> {
+pub async fn start(
+    canvas: web_sys::HtmlCanvasElement,
+    worker_url: Option<String>,
+) -> Result<(), JsValue> {
+    // Older cached HTML calls start with only the canvas.
+    let worker_url = worker_url.unwrap_or_else(|| "./worker.js".into());
     eframe::WebRunner::new()
         .start(
             canvas,
             eframe::WebOptions::default(),
-            Box::new(|cc| Ok(Box::new(App::new(&cc.egui_ctx)))),
+            Box::new(move |cc| Ok(Box::new(App::new(&cc.egui_ctx, worker_url)))),
         )
         .await
 }
@@ -35,8 +40,8 @@ struct Engine {
 }
 
 impl Engine {
-    fn new(ctx: &Context) -> Result<Self, JsValue> {
-        let worker = Worker::new("./worker.js")?;
+    fn new(ctx: &Context, worker_url: &str) -> Result<Self, JsValue> {
+        let worker = Worker::new(worker_url)?;
         let reply = Rc::new(RefCell::new(Reply::Pending));
         let (output, repaint) = (reply.clone(), ctx.clone());
         let message = Closure::new(move |evt: MessageEvent| {
@@ -81,6 +86,7 @@ struct App {
     flipped: bool,
     selected: Option<Square>,
     promotion: Option<(Square, Square)>,
+    worker_url: String,
     engine: Option<Engine>,
     confirm_resign: bool,
     reply_after: Option<f64>,
@@ -91,7 +97,7 @@ struct App {
 }
 
 impl App {
-    fn new(ctx: &Context) -> Self {
+    fn new(ctx: &Context, worker_url: String) -> Self {
         Self {
             game: Game::default(),
             human: Color::White,
@@ -100,6 +106,7 @@ impl App {
             flipped: false,
             selected: None,
             promotion: None,
+            worker_url,
             engine: None,
             confirm_resign: false,
             reply_after: None,
@@ -145,7 +152,7 @@ impl App {
             return;
         }
         if self.engine.is_none() {
-            self.engine = Engine::new(ctx).ok();
+            self.engine = Engine::new(ctx, &self.worker_url).ok();
         }
         let mut request = self.depth.to_string();
         for ply in &self.game.history {

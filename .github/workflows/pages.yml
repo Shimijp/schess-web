@@ -32,6 +32,7 @@ jobs:
           cargo build --locked --release --target wasm32-unknown-unknown
           wasm-bindgen --target web --no-typescript --out-dir dist target/wasm32-unknown-unknown/release/schess_web.wasm
           cp web/* dist/
+          echo "$GITHUB_SHA" > dist/version.txt
           cp assets/OFL.txt dist/
       - uses: actions/upload-pages-artifact@v4
         with:

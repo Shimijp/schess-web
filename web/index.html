@@ -19,9 +19,13 @@
   <script type="module">
     const status = document.getElementById('status');
     try {
-      const { default: init, start } = await import('./schess_web.js');
-      await init();
-      await start(document.getElementById('board'));
+      // Revalidate only the small release marker, even if this page was cached.
+      const response = await fetch('./version.txt', { cache: 'no-cache' });
+      if (!response.ok) throw new Error('Unable to load release version');
+      const version = encodeURIComponent((await response.text()).trim());
+      const { default: init, start } = await import(`./schess_web.js?v=${version}`);
+      await init({ module_or_path: `./schess_web_bg.wasm?v=${version}` });
+      await start(document.getElementById('board'), `./worker.js?v=${version}`);
       status.remove();
     } catch (error) {
       console.error(error);

@@ -44,3 +44,6 @@ pub fn search(request: &str) -> Option<String> {
 
 #[cfg(any(test, target_arch = "wasm32"))]
 mod game;
+
+#[cfg(any(test, target_arch = "wasm32"))]
+mod motion;

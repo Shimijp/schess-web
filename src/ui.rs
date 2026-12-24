@@ -1,18 +1,19 @@
 use super::*;
+use crate::motion::Man;
 use chess::{EMPTY, File, MoveGen, Rank};
 use std::collections::HashMap;
 
-const BG: Color32 = rgb(37, 36, 34);
-const PANEL: Color32 = rgb(49, 48, 46);
-const EDGE: Color32 = rgb(72, 70, 65);
-const BTN: Color32 = rgb(63, 62, 59);
-const GOLD: Color32 = rgb(237, 187, 116);
+const BG: Color32 = rgb(25, 26, 29);
+const PANEL: Color32 = rgb(36, 38, 42);
+const EDGE: Color32 = rgb(58, 60, 65);
+const BTN: Color32 = rgb(49, 52, 57);
+const GOLD: Color32 = rgb(242, 190, 119);
 const TEXT: Color32 = rgb(247, 245, 240);
-const DIM: Color32 = rgb(187, 183, 175);
+const DIM: Color32 = rgb(175, 178, 186);
 const THEMES: [(Color32, Color32, &str); 3] = [
-    (rgb(240, 217, 181), rgb(181, 136, 99), "Walnut"),
-    (rgb(238, 238, 210), rgb(118, 150, 86), "Green"),
-    (rgb(222, 231, 238), rgb(111, 145, 171), "Blue"),
+    (rgb(245, 222, 186), rgb(182, 132, 93), "Walnut"),
+    (rgb(239, 240, 213), rgb(113, 147, 92), "Green"),
+    (rgb(222, 232, 241), rgb(104, 141, 170), "Blue"),
 ];
 const fn rgb(r: u8, g: u8, b: u8) -> Color32 {
     Color32::from_rgb(r, g, b)
@@ -41,7 +42,7 @@ fn rect(x: f32, y: f32, w: f32, h: f32) -> Rect {
     Rect::from_min_size(pos2(x, y), vec2(w, h))
 }
 fn card(p: &Painter, r: Rect) {
-    p.rect(r, 8, PANEL, Stroke::new(1_f32, EDGE), StrokeKind::Inside);
+    p.rect(r, 13, PANEL, Stroke::new(1_f32, EDGE), StrokeKind::Inside);
 }
 fn hit(ui: &mut Ui, r: Rect, id: &str) -> Response {
     ui.interact(r, ui.make_persistent_id(id), Sense::click())
@@ -86,8 +87,33 @@ impl Art {
         );
         load!(128, "logo");
         load!(
-            64, "plus", "chip", "flag", "flip", "undo", "list", "link", "first", "back", "forward",
-            "last"
+            64, "plus", "sliders", "bot", "human", "clock", "flag", "flip", "undo", "list", "link",
+            "first", "back", "forward", "last"
+        );
+        // Subtle grain on the walnut board, generated just once at startup.
+        let mut grain = Vec::with_capacity(512 * 512);
+        let mut seed = 47_u32;
+        for y in 0..512 {
+            for x in 0..512 {
+                seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+                let (x, y) = (x as f32, y as f32);
+                let ripple = (x * 0.018 + y * 0.014).sin() + 0.5 * (x * 0.033 - y * 0.066).cos();
+                let veins = (y * 0.45 + 2. * ripple).sin() + (y * 1.3 + ripple).cos() * 0.65;
+                let value = veins * 3.5 + ((seed >> 24) as f32 / 255. - 0.5) * 10.;
+                grain.push(if value > 0. {
+                    Color32::from_white_alpha((value * 2.) as u8)
+                } else {
+                    Color32::from_black_alpha(-value as u8)
+                });
+            }
+        }
+        art.insert(
+            "grain",
+            ctx.load_texture(
+                "grain",
+                ColorImage::new([512, 512], grain),
+                TextureOptions::LINEAR,
+            ),
         );
         Self(art)
     }
@@ -101,6 +127,21 @@ impl Art {
         );
     }
     fn piece(&self, p: &Painter, side: Color, piece: Piece, center: Pos2, size: f32) {
+        self.paint_piece(p, Man(side, piece), center, size, 1., 0.);
+    }
+
+    fn paint_piece(
+        &self,
+        p: &Painter,
+        Man(side, piece): Man,
+        center: Pos2,
+        size: f32,
+        alpha: f32,
+        lift: f32,
+    ) {
+        if alpha <= 0. {
+            return;
+        }
         let ids = [
             ["w0", "w1", "w2", "w3", "w4", "w5"],
             ["b0", "b1", "b2", "b3", "b4", "b5"],
@@ -109,11 +150,11 @@ impl Art {
         self.image(
             p,
             key,
-            center + vec2(0., size * 0.03),
+            center + vec2(0., size * (0.026 + lift * 0.065)),
             size,
-            Color32::from_black_alpha(48),
+            Color32::from_black_alpha((54. * alpha) as u8),
         );
-        self.image(p, key, center, size, Color32::WHITE);
+        self.image(p, key, center, size, Color32::WHITE.linear_multiply(alpha));
     }
     fn button(&self, ui: &mut Ui, r: Rect, icon: &str, text: &str, enabled: bool) -> bool {
         let resp = enabled.then(|| hit(ui, r, if text.is_empty() { icon } else { text }));
@@ -132,7 +173,19 @@ impl Art {
         } else {
             TEXT
         };
-        ui.painter().rect_filled(r, 5, bg);
+        let pressed = resp
+            .as_ref()
+            .is_some_and(Response::is_pointer_button_down_on);
+        if primary {
+            ui.painter()
+                .rect_filled(r.translate(vec2(0., 2.)), 8, rgb(161, 109, 52));
+        }
+        let r = if pressed {
+            r.translate(vec2(0., 1.))
+        } else {
+            r
+        };
+        ui.painter().rect_filled(r, 8, bg);
         let offset = match icon {
             "plus" if primary => 42.,
             "flag" => 27.,
@@ -176,23 +229,28 @@ impl App {
             .show(ctx, |ui| {
                 let screen = ui.max_rect();
                 let (w, h) = (screen.width(), screen.height());
-                let narrow = w < 800.;
+                let narrow = w < 828.;
                 let header = if narrow { 52. } else { 60. };
                 let row = if narrow { 48. } else { 58. };
                 let size = if narrow {
                     (w - 16.).min(620.)
                 } else {
-                    (w - 398.).min(h - 204.).clamp(416., 768.)
+                    (w - 398.).min(h - 204.).clamp(442., 768.)
                 }
                 .floor();
                 let total_w = if narrow { size } else { size + 366. };
                 let x = ((w - total_w) / 2.).round();
                 let cy = header / 2.;
                 let p = ui.painter().clone();
-                p.rect_filled(rect(0., 0., w, header), 0, rgb(30, 29, 27));
+                p.rect_filled(rect(0., 0., w, header), 0, rgb(30, 31, 35));
+                p.hline(
+                    screen.x_range(),
+                    header - 1.,
+                    Stroke::new(1_f32, rgb(46, 48, 53)),
+                );
                 self.art
-                    .image(&p, "logo", pos2(x + 15., cy), 34., Color32::WHITE);
-                label(&p, pos2(x + 38., cy), LEFT, "Schess", 25., TEXT, true);
+                    .image(&p, "logo", pos2(x + 16., cy), 36., Color32::WHITE);
+                label(&p, pos2(x + 40., cy), LEFT, "Schess", 26., TEXT, true);
                 let link = rect(x + total_w - 76., cy - 17., 76., 34.);
                 let repo = hit(ui, link, "source");
                 let tint = if repo.hovered() { GOLD } else { DIM };
@@ -212,7 +270,7 @@ impl App {
                 }
                 let divider = link.left() - if narrow { 9. } else { 20. };
                 p.vline(divider, cy - 10. ..=cy + 10., Stroke::new(1_f32, EDGE));
-                let step = if narrow { 29. } else { 34. };
+                let step = if narrow { 30. } else { 38. };
                 let start = divider - step * 3.;
                 if !narrow {
                     label(&p, pos2(start - 12., cy), RIGHT, "Board", 14., DIM, true);
@@ -224,12 +282,12 @@ impl App {
                     if res.clicked() {
                         self.theme = i;
                     }
-                    let tile = Rect::from_center_size(c, Vec2::splat(18.));
+                    let tile = Rect::from_center_size(c, Vec2::splat(20.));
                     p.rect_filled(tile, 1, light);
                     p.rect_filled(
                         Rect::from_min_max(
-                            tile.left_bottom() - vec2(0., 9.),
-                            tile.center() + vec2(0., 9.),
+                            tile.left_bottom() - vec2(0., 10.),
+                            tile.center() + vec2(0., 10.),
                         ),
                         0,
                         dark,
@@ -251,6 +309,8 @@ impl App {
                 ui.add_space(header);
                 ScrollArea::vertical()
                     .id_salt("layout")
+                    // Painter-only content has no intrinsic width before the first history row.
+                    .auto_shrink([false, false])
                     .scroll_bar_visibility(scroll_area::ScrollBarVisibility::AlwaysHidden)
                     .show(ui, |ui| {
                         let gap = if narrow {
@@ -261,10 +321,14 @@ impl App {
                         let top = ui.cursor().min.y + gap;
                         let board = rect(x, top + row, size, size);
                         let sidebar = if narrow {
-                            rect(x, board.bottom() + row + 6., size, 468.)
+                            rect(x, board.bottom() + row + 6., size, 438.)
                         } else {
                             rect(board.right() + 26., board.top(), 340., size)
                         };
+                        let mut clip = ui.clip_rect();
+                        clip.min.y = clip.min.y.max(screen.top() + header);
+                        ui.set_clip_rect(clip);
+                        ui.set_min_width(w);
                         ui.set_min_height(
                             board.bottom().max(sidebar.bottom()) - ui.cursor().min.y
                                 + if narrow { 16. } else { row + 8. },
@@ -363,45 +427,36 @@ impl App {
         let board = self.displayed_board();
         let active = board.side_to_move() == side;
         let tile = Rect::from_center_size(center, Vec2::splat(36.));
+        let accent = if human { rgb(163, 198, 234) } else { GOLD };
         p.rect_filled(
             tile,
-            5,
-            if white {
-                rgb(104, 98, 90)
+            10,
+            if human {
+                rgb(40, 56, 73)
             } else {
-                rgb(209, 193, 173)
+                rgb(71, 55, 38)
             },
         );
-        self.art.piece(
-            &p,
-            side,
-            if human { Piece::Pawn } else { Piece::Knight },
-            center,
-            32.,
-        );
+        self.art
+            .image(&p, if human { "human" } else { "bot" }, center, 23., accent);
         let origin = center + vec2(29., 0.);
         label(
             &p,
-            origin,
+            origin - vec2(0., 9.),
             LEFT,
             if human { "You" } else { "Schess" },
-            18.,
+            17.,
             TEXT,
             true,
         );
-        let mut left = origin.x + if human { 38. } else { 60. };
-        if !human && r.width() > 420. {
-            label(
-                &p,
-                pos2(left, center.y),
-                LEFT,
-                format!("Depth {}", self.depth),
-                14.,
-                DIM,
-                false,
-            );
-            left += 65.;
-        }
+        let side_text = if white { "White" } else { "Black" };
+        let sub = if human {
+            side_text.to_owned()
+        } else {
+            format!("{side_text}  ·  Depth {}", self.depth)
+        };
+        label(&p, origin + vec2(0., 10.), LEFT, sub, 13., DIM, false);
+        let left = origin.x + if human { 46. } else { 110. };
         // Group the captured men by type so equal captures take less space.
         let mut captured = Vec::new();
         for ply in &self.game.history[..self.position()] {
@@ -416,13 +471,13 @@ impl App {
             }
         }
         captured.sort_by_key(|piece| piece.to_index());
-        let room = r.right() - left - 114.;
-        if room > 0. && !captured.is_empty() && self.game.result.is_none() {
+        let room = r.right() - left - 119.;
+        if room > 17. && !captured.is_empty() && self.game.result.is_none() {
             let spacing = (room / captured.len() as f32).min(16.);
             for (i, piece) in captured.into_iter().enumerate() {
                 let pos = pos2(left + 10. + spacing * i as f32, center.y);
                 if white {
-                    p.circle_filled(pos, 10., rgb(189, 177, 158));
+                    p.circle_filled(pos, 10., rgb(165, 164, 160));
                 }
                 self.art.piece(&p, !side, piece, pos, 21.);
             }
@@ -446,20 +501,28 @@ impl App {
             let (status, color) = if self.failed {
                 ("Retry engine", rgb(255, 159, 126))
             } else if !human {
-                ("Thinking...", GOLD)
+                ("Thinking", GOLD)
             } else if check {
                 ("In check", rgb(255, 159, 126))
             } else {
                 ("Your move", rgb(175, 211, 125))
             };
-            let badge = rect(r.right() - 106., center.y - 16., 106., 32.);
-            p.circle_filled(badge.left_center() + vec2(13., 0.), 4., color);
+            let badge = rect(r.right() - 111., center.y - 15., 111., 30.);
+            p.rect_filled(badge, 15, color.linear_multiply(0.09));
+            let dot = badge.left_center() + vec2(15., 0.);
+            if !human && !self.failed {
+                let phase = ui.input(|i| i.time * 5.).sin() as f32;
+                p.circle_filled(dot, 6. + 1.5 * phase, color.linear_multiply(0.26));
+                ui.ctx()
+                    .request_repaint_after(std::time::Duration::from_millis(33));
+            }
+            p.circle_filled(dot, 3.5, color);
             label(
                 &p,
-                badge.right_center() - vec2(2., 0.),
-                RIGHT,
+                badge.center() + vec2(8., 0.),
+                MID,
                 status,
-                15.,
+                14.,
                 color,
                 true,
             );
@@ -471,13 +534,22 @@ impl App {
 
     fn board_ui(&mut self, ui: &mut Ui, r: Rect) {
         let s = r.width() / 8.;
-        let response = ui.interact(r, ui.make_persistent_id("board"), Sense::click_and_drag());
-        let pointer = ui.input(|i| i.pointer.interact_pos());
+        let pointer = ui.input(|i| i.pointer.interact_pos().or(i.pointer.latest_pos()));
         let flipped = self.flipped;
+        let orient = |i: usize| if flipped { i ^ 7 } else { i ^ 56 };
         let square = |i: usize| {
-            let index = if flipped { i ^ 7 } else { i ^ 56 };
+            let index = orient(i);
             Square::make_square(Rank::from_index(index / 8), File::from_index(index % 8))
         };
+        let cell_rect = |i: usize| {
+            rect(
+                r.left() + (i % 8) as f32 * s,
+                r.top() + (i / 8) as f32 * s,
+                s,
+                s,
+            )
+        };
+        let center = |sq: Square| cell_rect(orient(sq.to_index())).center();
         let hovered = pointer.filter(|p| r.contains(*p)).map(|p| {
             let v = (p - r.min) / s;
             square((v.y as usize).min(7) * 8 + (v.x as usize).min(7))
@@ -485,59 +557,115 @@ impl App {
         let can_move = self.review.is_none()
             && self.game.result.is_none()
             && self.game.board.side_to_move() == self.human
-            && self.promotion.is_none();
+            && self.promotion.is_none()
+            && !self.confirm_resign;
+        let mut drag = false;
+        let mut drop_point = None;
         if can_move {
-            if response.hovered() {
-                ui.ctx().set_cursor_icon(CursorIcon::PointingHand);
-            }
-            if response.drag_started() {
-                if let Some(origin) = ui.input(|i| i.pointer.press_origin()) {
-                    let v = (origin - r.min) / s;
-                    let from = square((v.y as usize).min(7) * 8 + (v.x as usize).min(7));
-                    if self.game.board.color_on(from) == Some(self.human) {
-                        self.selected = Some(from);
+            let mut click = None;
+            // A swipe only belongs to the board when it starts on a player's
+            // piece. Other cells accept taps and leave drags to the scroll area.
+            for i in 0..64 {
+                let sq = square(i);
+                let own = self.game.board.color_on(sq) == Some(self.human);
+                let sense = if own {
+                    Sense::click_and_drag()
+                } else {
+                    Sense::click()
+                };
+                let response =
+                    ui.interact(cell_rect(i), ui.make_persistent_id(("square", i)), sense);
+                if response.hovered() && (own || self.selected.is_some()) {
+                    ui.ctx().set_cursor_icon(if own {
+                        CursorIcon::Grab
+                    } else {
+                        CursorIcon::PointingHand
+                    });
+                }
+                if response.clicked() {
+                    click = Some(sq);
+                }
+                if response.dragged() {
+                    self.selected = Some(sq);
+                    drag = true;
+                    ui.ctx().set_cursor_icon(CursorIcon::Grabbing);
+                }
+                if response.drag_stopped() {
+                    self.selected = Some(sq);
+                    if let Some(pos) = pointer {
+                        let v = (pos - r.min) / r.width();
+                        drop_point = Some((sq, [v.x, v.y]));
+                        click = hovered.filter(|&dest| {
+                            dest != sq && self.game.board.color_on(dest) != Some(self.human)
+                        });
                     }
                 }
             }
-            if response.clicked() || response.drag_stopped() {
-                if let Some(sq) = hovered {
-                    self.choose(sq);
-                }
+            if let Some(sq) = click {
+                self.choose(sq);
                 ui.ctx().request_repaint();
             }
         }
         let p = ui.painter().clone();
-        let board = self.displayed_board();
+        let board = *self.displayed_board();
+        let t = self.motion.update(board, ui.input(|i| i.time), drop_point);
+        if t < 1. {
+            ui.ctx().request_repaint();
+        }
         let (light_square, dark_square, _) = THEMES[self.theme];
-        let legal: Vec<_> = MoveGen::new_legal(board)
+        let legal: Vec<_> = MoveGen::new_legal(&board)
             .filter(|m| Some(m.get_source()) == self.selected)
             .map(|m| m.get_dest())
             .collect();
         let last = self.game.history[..self.position()].last().map(|p| p.mv);
-        let drag = response.dragged() && self.selected.is_some();
+        let piece_size = s * if s < 56. { 0.89 } else { 0.94 };
+        let moving = &self.motion.sprites;
+        p.rect_filled(
+            r.translate(vec2(0., 4.)).expand(2.),
+            9,
+            Color32::from_black_alpha(60),
+        );
         for i in 0..64 {
             let sq = square(i);
             let (x, y) = (i % 8, i / 8);
-            let cell = rect(r.left() + x as f32 * s, r.top() + y as f32 * s, s, s);
+            let cell = cell_rect(i);
             let light = (x + y) % 2 == 0;
             let in_check =
                 *board.checkers() != EMPTY && board.king_square(board.side_to_move()) == sq;
             let fill = if in_check {
                 rgb(224, 126, 102)
             } else if self.selected == Some(sq) {
-                rgb(216, 202, 99)
+                rgb(243, 199, 92)
             } else if last.is_some_and(|m| m.get_source() == sq || m.get_dest() == sq) {
                 if light {
                     rgb(246, 234, 134)
                 } else {
-                    rgb(196, 186, 86)
+                    rgb(204, 174, 83)
                 }
             } else if light {
                 light_square
             } else {
                 dark_square
             };
-            p.rect_filled(cell, 0, fill);
+            let corners = CornerRadius {
+                nw: if i == 0 { 7 } else { 0 },
+                ne: if i == 7 { 7 } else { 0 },
+                sw: if i == 56 { 7 } else { 0 },
+                se: if i == 63 { 7 } else { 0 },
+            };
+            p.rect_filled(cell, corners, fill);
+            if self.theme == 0 {
+                let uv = rect(x as f32 / 8., y as f32 / 8., 0.125, 0.125);
+                p.image(self.art.0["grain"].id(), cell, uv, Color32::WHITE);
+            }
+            if hovered == Some(sq) && can_move && (drag || self.selected.is_some()) {
+                p.rect_stroke(
+                    cell,
+                    0,
+                    Stroke::new(2_f32, Color32::from_white_alpha(170)),
+                    StrokeKind::Inside,
+                );
+            }
             let ink = if light {
                 dark_square.gamma_multiply(0.86)
             } else {
@@ -567,30 +695,74 @@ impl App {
                 );
             }
             if let Some(piece) = board.piece_on(sq) {
-                if !(drag && self.selected == Some(sq)) {
+                if !(drag && self.selected == Some(sq))
+                    && !moving.iter().any(|m| m.after.is_some() && m.to == sq)
+                {
                     self.art.piece(
                         &p,
                         board.color_on(sq).unwrap(),
                         piece,
                         cell.center(),
-                        s * if s < 56. { 0.89 } else { 0.94 },
+                        piece_size,
                     );
                 }
             }
             if legal.contains(&sq) {
-                let dot = Color32::from_black_alpha(70);
+                let dot = Color32::from_black_alpha(62);
                 if board.piece_on(sq).is_some() {
                     p.circle_stroke(cell.center(), s * 0.43, Stroke::new(s * 0.07, dot));
                 } else {
-                    p.circle_filled(cell.center(), s * 0.13, dot);
+                    p.circle_filled(cell.center(), s * 0.14, dot);
                 }
             }
+        }
+        // Paint disappearing captures below travelling pieces. The smoothstep
+        // curve eases in and out while a small scale change suggests lift.
+        let progress = t * t * (3. - 2. * t);
+        for sprite in moving.iter().filter(|m| m.after.is_none()) {
+            if let Some(man) = sprite.before {
+                self.art.paint_piece(
+                    &p,
+                    man,
+                    center(sprite.from),
+                    piece_size * (1. - 0.12 * progress),
+                    1. - progress,
+                    0.,
+                );
+            }
+        }
+        for sprite in moving.iter().filter(|m| m.after.is_some()) {
+            let to = center(sprite.to);
+            let from = match self.motion.drop_point {
+                Some((origin, [x, y])) if origin == sprite.from => r.min + vec2(x, y) * r.width(),
+                _ => center(sprite.from),
+            };
+            let pos = from.lerp(to, progress);
+            let lift = if self.motion.drop_point.is_some() {
+                1. - progress
+            } else {
+                4. * progress * (1. - progress)
+            };
+            let size = piece_size * (1. + lift * 0.055);
+            let alpha = match sprite.before {
+                None => progress,
+                Some(before) if Some(before) != sprite.after => {
+                    let blend = ((t - 0.67) * 3.).clamp(0., 1.);
+                    self.art
+                        .paint_piece(&p, before, pos, size, 1. - blend, lift);
+                    blend
+                }
+                _ => 1.,
+            };
+            self.art
+                .paint_piece(&p, sprite.after.unwrap(), pos, size, alpha, lift);
         }
         if drag {
             if let (Some(pos), Some(piece)) =
                 (pointer, self.selected.and_then(|sq| board.piece_on(sq)))
             {
-                self.art.piece(&p, self.human, piece, pos, s);
+                self.art
+                    .paint_piece(&p, Man(self.human, piece), pos, s, 1., 1.);
             }
         }
         if let Some((from, to)) = self.promotion {
@@ -641,22 +813,29 @@ impl App {
     fn settings(&mut self, ui: &mut Ui, area: Rect) {
         let p = ui.painter().clone();
         let x = area.left() + 18.;
-        let y = area.top();
+        let compact = ui.ctx().content_rect().width() < 828.;
+        let y = area.top() - if compact { 56. } else { 0. };
         let w = area.width() - 36.;
-        card(&p, area);
-        self.art
-            .image(&p, "chip", pos2(x + 11., y + 29.), 23., GOLD);
-        label(
-            &p,
-            pos2(x + 33., y + 29.),
-            LEFT,
-            "Play computer",
-            21.,
-            TEXT,
-            true,
-        );
-        p.hline(area.x_range(), y + 56., Stroke::new(1_f32, EDGE));
-        let options = (w - 72.).min(224.);
+        let setup = rect(area.left(), area.top(), area.width(), y + 265. - area.top());
+        card(&p, setup);
+        if !compact {
+            self.art
+                .image(&p, "sliders", pos2(x + 11., y + 29.), 20., GOLD);
+            label(
+                &p,
+                pos2(x + 33., y + 29.),
+                LEFT,
+                "Game settings",
+                19.,
+                TEXT,
+                true,
+            );
+            self.art
+                .image(&p, "clock", pos2(x + w - 64., y + 29.), 15., DIM);
+            label(&p, pos2(x + w, y + 29.), RIGHT, "Untimed", 13., DIM, false);
+            p.hline(x..=x + w, y + 56., Stroke::new(1_f32, EDGE));
+        }
+        let options = (w - 64.).min(250.);
         let left = x + w - options;
         label(&p, pos2(x, y + 93.), LEFT, "Play as", 15., TEXT, true);
         for (index, side) in [Color::White, Color::Black].into_iter().enumerate() {
@@ -670,9 +849,9 @@ impl App {
             let selected = self.next_color == side;
             p.rect_filled(
                 button,
-                5,
+                7,
                 if selected {
-                    rgb(96, 79, 58)
+                    rgb(83, 67, 49)
                 } else if res.hovered() {
                     EDGE
                 } else {
@@ -680,7 +859,7 @@ impl App {
                 },
             );
             if selected {
-                p.rect_stroke(button, 5, Stroke::new(1.5_f32, GOLD), StrokeKind::Inside);
+                p.rect_stroke(button, 7, Stroke::new(1.5_f32, GOLD), StrokeKind::Inside);
             }
             self.art
                 .piece(&p, side, Piece::King, button.center() - vec2(21., 0.), 23.);
@@ -705,7 +884,7 @@ impl App {
             let selected = self.depth == depth;
             p.rect_filled(
                 button,
-                5,
+                7,
                 if selected {
                     GOLD
                 } else if res.hovered() {
@@ -761,14 +940,25 @@ impl App {
         ) {
             self.cancel();
             self.game = Game::default();
+            self.motion.reset(self.game.board);
+            if compact {
+                ui.scroll_to_rect(ui.min_rect(), Some(Align::Min));
+            }
             self.human = self.next_color;
             self.flipped = self.human == Color::Black;
             ui.ctx().request_repaint();
         }
-        let title = rect(area.left() + 1., y + 265., area.width() - 2., 42.);
-        p.rect_filled(title, 0, BG);
+        let history = rect(
+            area.left(),
+            y + 279.,
+            area.width(),
+            area.bottom() - y - 279.,
+        );
+        card(&p, history);
+        let title = rect(area.left() + 1., history.top(), area.width() - 2., 48.);
+        p.hline(x..=x + w, title.bottom(), Stroke::new(1_f32, EDGE));
         self.art
-            .image(&p, "list", pos2(x + 9., title.center().y), 19., DIM);
+            .image(&p, "list", pos2(x + 9., title.center().y), 19., GOLD);
         label(
             &p,
             pos2(x + 29., title.center().y),
@@ -791,7 +981,7 @@ impl App {
         {
             let btn = rect(
                 x + w - 137. + index as f32 * 36.,
-                title.top() + 4.,
+                title.top() + 7.,
                 34.,
                 34.,
             );
@@ -813,11 +1003,36 @@ impl App {
                 if active { TEXT } else { rgb(124, 120, 112) },
             );
         }
-        let moves = rect(x - 8., title.bottom() + 5., w + 16., area.height() - 382.);
+        let moves = rect(
+            x - 6.,
+            title.bottom() + 6.,
+            w + 12.,
+            area.bottom() - title.bottom() - 76.,
+        );
         if end == 0 {
+            let roomy = moves.height() > 100.;
+            if roomy {
+                let c = moves.center() - vec2(0., 16.);
+                self.art.paint_piece(
+                    &p,
+                    Man(Color::Black, Piece::Pawn),
+                    c + vec2(12., -4.),
+                    47.,
+                    0.68,
+                    0.,
+                );
+                self.art.paint_piece(
+                    &p,
+                    Man(Color::White, Piece::Pawn),
+                    c - vec2(12., -4.),
+                    47.,
+                    0.72,
+                    0.,
+                );
+            }
             label(
                 &p,
-                moves.center(),
+                moves.center() + vec2(0., if roomy { 28. } else { 0. }),
                 MID,
                 if let Some(result) = self.game.result {
                     result
@@ -843,7 +1058,7 @@ impl App {
                             let (row, _) = ui.allocate_exact_size(vec2(width, 32.), Sense::hover());
                             let p = ui.painter().clone();
                             if index % 2 == 0 {
-                                p.rect_filled(row, 3, rgb(56, 55, 52));
+                                p.rect_filled(row, 3, rgb(42, 44, 49));
                             }
                             label(
                                 &p,
@@ -888,7 +1103,7 @@ impl App {
             }
         }
         let bottom = area.bottom() - 53.;
-        p.hline(area.x_range(), bottom - 14., Stroke::new(1_f32, EDGE));
+        p.hline(x..=x + w, bottom - 14., Stroke::new(1_f32, EDGE));
         let can_undo = self.review.is_none() && self.game.can_undo(self.human);
         if self.art.button(
             ui,

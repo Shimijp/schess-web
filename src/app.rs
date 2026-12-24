@@ -93,6 +93,7 @@ struct App {
     failed: bool,
     theme: usize,
     review: Option<usize>,
+    motion: crate::motion::Motion,
     art: ui::Art,
 }
 
@@ -123,6 +124,7 @@ impl App {
             failed: false,
             theme: 0,
             review: None,
+            motion: Default::default(),
             art: ui::Art::new(&cc.egui_ctx),
         }
     }
